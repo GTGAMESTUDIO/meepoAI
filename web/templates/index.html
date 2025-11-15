@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Ability Recommender</title>
+    <style>
+        body { font-family: Arial; margin: 30px; }
+        select, input, textarea { width: 100%; padding: 6px; margin-bottom: 10px; }
+        button { padding: 10px 20px; margin-top: 10px; }
+        .result { margin-top: 20px; padding: 10px; border: 1px solid #aaa; }
+        .multi-box { border: 1px solid #aaa; padding: 10px; height: 150px; overflow-y: scroll; }
+        .search { width: 100%; padding: 6px; margin: 5px 0 10px 0; border: 1px solid #888; }
+    </style>
+</head>
+<body>
+
+<h1>Ability Recommender</h1>
+
+<!-- ============================ -->
+<!-- My Body -->
+<!-- ============================ -->
+
+<h3>Ваш Body:</h3>
+<select id="my_body"></select>
+
+<!-- ============================ -->
+<!-- My Abilities -->
+<!-- ============================ -->
+
+<h3>Ваши способности:</h3>
+<input type="text" class="search" id="my_picks_search" placeholder="Поиск...">
+<div class="multi-box" id="my_picks_box"></div>
+
+<!-- ============================ -->
+<!-- Offered Abilities -->
+<!-- ============================ -->
+
+<h3>Предлагаемые способности:</h3>
+<input type="text" class="search" id="offered_search" placeholder="Поиск...">
+<div class="multi-box" id="offered_box"></div>
+
+<!-- ============================ -->
+<!-- Opponents -->
+<!-- ============================ -->
+
+<h3>Оппоненты (body + способности):</h3>
+
+<div id="opponents_section"></div>
+
+<button onclick="addOpponent()">Добавить оппонента</button>
+
+<br><br>
+<button onclick="sendRequest()">Получить рекомендацию</button>
+
+<div class="result" id="result"></div>
+
+<script>
+// =======================================
+// LOAD ABILITIES + BODIES FROM JSON
+// =======================================
+
+let ALL_ABILITIES = [];
+let ALL_BODIES = [];
+
+fetch("/static/abilities.json")
+    .then(r => r.json())
+    .then(data => {
+        ALL_ABILITIES = data.abilities;
+        ALL_BODIES = data.bodies;
+
+        fillBodySelect(document.getElementById("my_body"));
+        fillAbilityBox(document.getElementById("my_picks_box"));
+        fillAbilityBox(document.getElementById("offered_box"));
+
+        attachSearch(
+            document.getElementById("my_picks_search"),
+            document.getElementById("my_picks_box")
+        );
+
+        attachSearch(
+            document.getElementById("offered_search"),
+            document.getElementById("offered_box")
+        );
+
+        for (let i = 0; i < 5; i++) addOpponent();
+    });
+
+// create body dropdown
+function fillBodySelect(select) {
+    ALL_BODIES.forEach(b => {
+        let opt = document.createElement("option");
+        opt.value = b;
+        opt.textContent = b;
+        select.appendChild(opt);
+    });
+}
+
+// create ability checkbox list
+function fillAbilityBox(box) {
+    ALL_ABILITIES.forEach(a => {
+        let div = document.createElement("div");
+        let cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.value = a;
+
+        let label = document.createElement("label");
+        label.textContent = " " + a;
+
+        div.appendChild(cb);
+        div.appendChild(label);
+        box.appendChild(div);
+    });
+}
+
+// =======================================
+// SEARCH (FILTERING)
+// =======================================
+
+function attachSearch(input, box) {
+    input.addEventListener("input", () => {
+        let term = input.value.toLowerCase();
+        box.querySelectorAll("div").forEach(div => {
+            let label = div.textContent.toLowerCase();
+            div.style.display = label.includes(term) ? "" : "none";
+        });
+    });
+}
+
+// =======================================
+// Add Opponent
+// =======================================
+
+function addOpponent() {
+    let wrapper = document.createElement("div");
+    wrapper.style.border = "1px solid #ccc";
+    wrapper.style.padding = "10px";
+    wrapper.style.marginBottom = "10px";
+
+    // body select
+    let bodySelect = document.createElement("select");
+    fillBodySelect(bodySelect);
+    wrapper.appendChild(bodySelect);
+
+    // search
+    let search = document.createElement("input");
+    search.type = "text";
+    search.className = "search";
+    search.placeholder = "Поиск...";
+    wrapper.appendChild(search);
+
+    // abilities
+    let abilBox = document.createElement("div");
+    abilBox.className = "multi-box";
+    fillAbilityBox(abilBox);
+    wrapper.appendChild(abilBox);
+
+    attachSearch(search, abilBox);
+
+    document.getElementById("opponents_section").appendChild(wrapper);
+}
+
+// =======================================
+// SEND REQUEST
+// =======================================
+
+function getChecked(box) {
+    return [...box.querySelectorAll("input:checked")].map(x => x.value);
+}
+
+function sendRequest() {
+    const my_body = document.getElementById("my_body").value;
+    const my_picks = getChecked(document.getElementById("my_picks_box"));
+    const offered = getChecked(document.getElementById("offered_box"));
+
+    const opponent_blocks = [...document.getElementById("opponents_section").children];
+    const opponents = opponent_blocks.map(block => ({
+        body: block.querySelector("select").value,
+        abilities: getChecked(block.querySelector(".multi-box"))
+    }));
+
+    fetch("/api/recommend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            my_body,
+            my_picks,
+            offered,
+            opponents
+        })
+    })
+    .then(r => r.json())
+    .then(data => {
+        let html = "<h2>Рекомендация: " + data.best + "</h2>";
+        html += "<h3>ТОП-10:</h3><ul>";
+
+        data.scores.forEach(item => {
+            html += `<li>${item.ability}: ${item.score.toFixed(4)}</li>`;
+        });
+        html += "</ul>";
+
+        document.getElementById("result").innerHTML = html;
+    });
+}
+</script>
+
+</body>
+</html>
